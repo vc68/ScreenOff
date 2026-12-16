@@ -91,7 +91,10 @@ SCREENOFF_KEY_PASSWORD=******
    `com.tile.screenoff.ScreenController`；
 2. 控制器反射 `SurfaceControl` 拿到物理屏幕 token，并用粘性广播把 Binder 交给 APP；
 3. APP 通过 Binder 调用 `setPowerMode()`，控制器执行 `setDisplayPowerMode(token, 0|2)`；
-4. 为了「息屏但不停机」，APP 侧用 1px 透明窗口持有 `KEEP_SCREEN_ON`，让系统不进入休眠。
+4. 为了「息屏但不停机」，APP 侧同时做两层保活：
+   - 全屏透明无障碍悬浮窗持有 `FLAG_KEEP_SCREEN_ON`（部分 ROM 会剥掉无障碍悬浮窗的这个 flag，不能只靠它）；
+   - 持有一个 `SCREEN_BRIGHT_WAKE_LOCK`（`WAKE_LOCK` 权限），直接进入 `PowerManagerService` 的唤醒锁汇总，让系统不按 `screen_off_timeout` 超时休眠、不锁屏。
+   退出息屏运行或设备真正休眠（按电源键）时释放。
 
 ## 已知限制
 

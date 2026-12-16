@@ -1,5 +1,23 @@
 # 更新记录
 
+## v26 — 2026-12
+
+修复 MIUI / HyperOS 上「息屏运行约 10 分钟后自动锁屏、息屏运行失效」。
+
+### 根因
+
+- `SurfaceControl.setDisplayPowerMode(OFF)` 只关物理屏，`PowerManagerService` 仍认为设备是 Awake，
+  `screen_off_timeout`（本机 600000ms = 10 分钟）照常从最后一次触摸开始倒计时。
+- v25 依赖无障碍悬浮窗的 `FLAG_KEEP_SCREEN_ON` 阻止休眠，但 MIUI 会剥掉无障碍悬浮窗的该 flag
+  （`dumpsys window` 中窗口没有 `KEEP_SCREEN_ON`，也没有对应 `WindowManager` 唤醒锁），
+  于是 10 分钟到点后 `Going to sleep due to timeout` → 锁屏 + AOD，悬浮窗被移除，息屏运行失效。
+
+### 修复
+
+- 清单新增 `android.permission.WAKE_LOCK`；
+- 息屏运行期间持有 `SCREEN_BRIGHT_WAKE_LOCK`（`ScreenOff:keepScreenOn`），退出息屏 / 设备真休眠时释放；
+- 保活窗口的 `LayoutParams` 直接补上 `FLAG_KEEP_SCREEN_ON`，双保险。
+
 ## v25 — 2026-11
 
 修复「息屏运行一段时间后手机真正休眠」。

@@ -73,6 +73,7 @@ public class GlobalService extends AccessibilityService implements SharedPrefere
     private View keepAliveView;
     private WindowManager.LayoutParams keepAliveParams;
     private boolean keepAliveAttached;
+    private PowerManager.WakeLock keepScreenOnLock;
     private boolean keepAliveWatchRunning;
     private SharedPreferences sp;
     private boolean exist = false, canmove, doubleTap, shake, volume, netControl, onlyLand;
@@ -300,6 +301,7 @@ public class GlobalService extends AccessibilityService implements SharedPrefere
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -441,6 +443,8 @@ public class GlobalService extends AccessibilityService implements SharedPrefere
      */
     private void ensureKeepAlive() {
         if (windowManager == null || keepAliveView == null) return;
+        // 先拿唤醒锁：即使悬浮窗被 ROM 拒绝/回收，也不会按超时休眠锁屏
+        acquireKeepScreenLock();
         try {
             if (keepAliveView.getParent() == null) {
                 if (keepAliveAttached) {
@@ -461,9 +465,52 @@ public class GlobalService extends AccessibilityService implements SharedPrefere
         }
     }
 
+    /**
+     * 真正阻止系统按休眠超时睡死的唤醒锁。
+     * <p>
+     * 仅靠 overlay 窗口的 FLAG_KEEP_SCREEN_ON 在 MIUI / HyperOS 上无效：
+     * 系统会剥掉无障碍悬浮窗的该 flag（dumpsys window 里窗口没有 KEEP_SCREEN_ON，
+     * 也不会出现 WorkSource 为 com.tile.screenoff 的 WindowManager 唤醒锁），
+     * 于是息屏运行 10 分钟（screen_off_timeout）后 PowerManagerService 照样
+     * Going to sleep due to timeout → 锁屏 + 进入 AOD，息屏运行失效。
+     * <p>
+     * SCREEN_BRIGHT_WAKE_LOCK 会进入 PowerManagerService 的 mWakeLockSummary，
+     * 让用户活动超时变成无限，从而不再按 screen_off_timeout 休眠。
+     * 它不会点亮被 SurfaceControl 关掉的物理屏，只在用户退出息屏运行 /
+     * 设备真的休眠时释放。
+     */
+    @SuppressWarnings("deprecation")
+    private void acquireKeepScreenLock() {
+        try {
+            if (keepScreenOnLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Service.POWER_SERVICE);
+                if (pm == null) return;
+                keepScreenOnLock = pm.newWakeLock(
+                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "ScreenOff:keepScreenOn");
+                keepScreenOnLock.setReferenceCounted(false);
+            }
+            if (!keepScreenOnLock.isHeld()) keepScreenOnLock.acquire();
+        } catch (Throwable t) {
+            Log.w(TAG, "acquireKeepScreenLock failed", t);
+        }
+    }
+
+    private void releaseKeepScreenLock() {
+        try {
+            if (keepScreenOnLock != null && keepScreenOnLock.isHeld()) {
+                keepScreenOnLock.release();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "releaseKeepScreenLock failed", t);
+        }
+    }
+
     /** 撤掉保活窗口，让系统恢复正常的休眠计时。 */
     private void releaseKeepAlive() {
-        if (windowManager == null || keepAliveView == null) return;
+        if (windowManager == null || keepAliveView == null) {
+            releaseKeepScreenLock();
+            return;
+        }
         try {
             keepAliveView.setKeepScreenOn(false);
             if (keepAliveView.getParent() != null) {
@@ -473,6 +520,7 @@ public class GlobalService extends AccessibilityService implements SharedPrefere
             Log.w(TAG, "releaseKeepAlive failed", e);
         } finally {
             keepAliveAttached = false;
+            releaseKeepScreenLock();
         }
     }
 
