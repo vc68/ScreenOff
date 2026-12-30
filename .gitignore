@@ -13,3 +13,5 @@ app/build/
 *.aab
 *.keystore
 *.jks
+# 仓库自带的签名密钥要跟踪，忽略其他零散 keystore
+!keystore/debug.keystore

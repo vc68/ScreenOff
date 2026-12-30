@@ -74,16 +74,12 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ./gradlew assembleDebug     # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-发布包签名信息通过 `gradle.properties` 或环境变量提供，**不再硬编码在构建脚本里**：
+**签名与包名（重要，别改）**：
 
-```properties
-SCREENOFF_KEYSTORE=/path/to/key.keystore
-SCREENOFF_STORE_PASSWORD=******
-SCREENOFF_KEY_ALIAS=key0
-SCREENOFF_KEY_PASSWORD=******
-```
-
-未配置时 `assembleRelease` 会退回 debug 签名，保证任何人都能直接构建。
+- 包名 `com.tile.screenoff`；
+- 签名密钥已内置在仓库 `keystore/debug.keystore`（alias `androiddebugkey`，store/key 密码均为 `android`），`app/build.gradle` 默认用它给 `assembleRelease` 签名；证书 SHA-256 = `43805eab87e002fd16baa70eb1389459e80ed04fd40e29d8934e886faa4090b4`（与已发布的 `ScreenOff-v26.apk` 一致）；
+- 用其他密钥 / 改包名打包，已安装用户无法覆盖安装（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），只能卸载重装。任何 AI / 开发者接手时**不要重新生成 keystore、不要改包名**；
+- 如需临时覆盖签名，可用 `gradle.properties` 或环境变量：`SCREENOFF_KEYSTORE` / `SCREENOFF_STORE_PASSWORD` / `SCREENOFF_KEY_ALIAS` / `SCREENOFF_KEY_PASSWORD`。
 
 ## 原理
 
