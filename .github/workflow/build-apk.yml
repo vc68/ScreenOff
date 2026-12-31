@@ -1,0 +1,53 @@
+name: Build ScreenOff APK
+
+on:
+  push:
+    branches: [ main, tv-focus ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools;platforms;android-35;build-tools;35.0.0'
+
+      - name: Verify built-in keystore exists
+        run: test -f keystore/debug.keystore
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build Debug & Release APKs
+        run: ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Verify Release APK SHA-256 certificate
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -i "43805eab87e002fd16baa70eb1389459e80ed04fd40e29d8934e886faa4090b4"
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScreenOff-APKs
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
